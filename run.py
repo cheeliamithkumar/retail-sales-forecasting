@@ -1,7 +1,7 @@
-"""Run the full pipeline with one command: python run.py
+"""Runs everything: python run.py
 
-Steps: load data -> quality checks -> features -> backtest 5 models -> holdout forecast
--> statistical analysis -> safety-stock recommendation -> charts and insight pack.
+Loads the data, runs the checks, backtests the baselines and models, does the holiday and
+correlation analysis, works out safety stock, then saves the charts and the insight pack.
 """
 from pathlib import Path
 
@@ -18,7 +18,7 @@ from src.models import baseline_forecasts, fit_predict, ml_models, rmse, wape
 
 ROOT = Path(__file__).resolve().parent
 REPORTS, FIGS = ROOT / "reports", ROOT / "reports" / "figures"
-# Four 13-week test windows (rolling-origin backtest). The last one is the final holdout.
+# 4 test windows of 13 weeks each. The last one is also used for the charts and safety stock.
 FOLD_ENDS = ["2012-01-27", "2012-04-27", "2012-07-27", "2012-10-26"]
 HORIZON_WEEKS = 13
 

@@ -1,7 +1,7 @@
-"""Feature engineering for one-week-ahead store sales forecasting.
+"""Features for forecasting next week's sales.
 
-Every feature for week t uses only information known before week t
-(sales up to t-1, plus the calendar and holiday flag for week t, which are known in advance).
+Important: features for week t can only use sales up to week t-1. The calendar
+and holiday flag for week t are fine to use since you know those in advance.
 """
 import numpy as np
 import pandas as pd
@@ -20,10 +20,9 @@ YOY_FEATURES = [
 
 
 def add_features(df: pd.DataFrame, train_end: pd.Timestamp) -> pd.DataFrame:
-    """Add lag, rolling, growth and calendar features.
+    """Adds lag, rolling, growth and calendar features.
 
-    store_mean is each store's average sales up to train_end, so the test
-    period never leaks into it.
+    store_mean only uses weeks up to train_end, otherwise test data would leak in.
     """
     out = df.sort_values(["Store", "Date"]).copy()
     by_store = out.groupby("Store")["Weekly_Sales"]
@@ -39,11 +38,11 @@ def add_features(df: pd.DataFrame, train_end: pd.Timestamp) -> pd.DataFrame:
     out["roll_mean_4"] = rolling(1, 4)
     out["roll_std_4"] = rolling(1, 4, "std")
 
-    # Growth signals: how the latest weeks compare with the same weeks last year.
+    # growth: recent weeks compared with the same weeks a year ago
     out["yoy_lag_1"] = out["lag_1"] / out["lag_53"]
     out["yoy_roll_4"] = out["roll_mean_4"] / rolling(53, 4)
     out["yoy_roll_13"] = rolling(1, 13) / rolling(53, 13)
-    # How unusual the same week last year was compared with the weeks around it.
+    # was the same week last year a spike compared to the weeks around it?
     out["seasonal_index_ly"] = out["lag_52"] / rolling(53, 4)
 
     out["week_of_year"] = out["Date"].dt.isocalendar().week.astype(int)

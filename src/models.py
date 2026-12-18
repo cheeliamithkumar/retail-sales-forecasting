@@ -1,10 +1,10 @@
-"""Forecasting models: rule-of-thumb baselines and machine learning models.
+"""Baselines and models.
 
-Two ML approaches are compared:
-- direct: predict weekly sales from lags and calendar features
-- year-over-year (YoY): predict growth vs the same week last year, then
-  forecast = same week last year x predicted growth. This keeps last year's
-  seasonal pattern (Thanksgiving, Christmas) and lets the model learn the trend.
+Each model is tried two ways:
+- direct: predict weekly sales straight from the features
+- yoy: predict growth vs the same week last year, then multiply it back by last
+  year's sales. Last year's number already has the seasonal shape (Thanksgiving,
+  Christmas) so the model only has to learn the trend. This worked much better.
 """
 import numpy as np
 import pandas as pd
@@ -27,7 +27,7 @@ def rmse(actual, forecast) -> float:
 
 
 def baseline_forecasts(test: pd.DataFrame) -> dict:
-    """Simple rules a planner might use without a model."""
+    """Simple rules to beat. If a model can't beat these it isn't worth using."""
     return {
         "Baseline: last week (naive)": test["lag_1"].to_numpy(),
         "Baseline: same week last year": test["lag_52"].to_numpy(),
@@ -36,7 +36,7 @@ def baseline_forecasts(test: pd.DataFrame) -> dict:
 
 
 class Forecaster:
-    """Wraps a scikit-learn regressor as a direct or year-over-year forecaster."""
+    """Small wrapper so direct and yoy models can be fitted and used the same way."""
 
     def __init__(self, estimator, approach: str):
         self.estimator, self.approach = estimator, approach

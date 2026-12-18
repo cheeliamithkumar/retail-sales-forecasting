@@ -1,46 +1,59 @@
 # Retail Store Sales Forecasting
 
-Forecasts next week's sales for 45 retail stores and turns the forecast into a stock decision.
-Built with Python, pandas, scikit-learn, SciPy and matplotlib. The whole pipeline runs with one command.
+I wanted to work on a forecasting problem that looks like what a retail analytics team actually deals with,
+so I took the public Walmart weekly sales data (45 stores, Feb 2010 to Oct 2012) and tried to answer a
+simple question: how much will each store sell next week, and how much extra stock should it carry?
 
-**Result:** a Ridge Regression model that predicts year-over-year growth forecasts weekly store sales
-with **3.9% error (WAPE)**. That is **10.5% lower error than the strongest rule-of-thumb baseline**,
-and it was the most accurate model in all 4 backtest periods, including the holiday season.
+Short version of where I ended up: a Ridge Regression model that predicts growth over the same week last
+year gets the forecast error (WAPE) down to 3.9%. The best simple rule I could come up with gets 4.3%,
+so that's about 10% less error, and the model came out on top in every one of the 4 test periods I used,
+including the holiday season.
 
 ![Forecast vs actual](reports/figures/2_forecast_vs_actual.png)
 
-## Business question
+## The data
 
-A retailer replenishes stores every week. Ordering too little loses sales; ordering too much ties up
-cash and wastes stock. The planners need:
+6,435 rows, one per store per week. Columns are store, date, weekly sales, a holiday flag, temperature,
+fuel price, CPI and unemployment. The data was already clean (no missing values, no duplicates, no gaps
+in the weeks), but I still wrote checks for all of that in `src/data.py` so the pipeline would catch it if
+the file ever changed. The 134 "outliers" it flags are real Thanksgiving and Christmas weeks, so I kept them.
 
-1. A reliable forecast of each store's sales for next week.
-2. To know what drives sales (holidays, seasonality, the economy).
-3. A recommended stock buffer per store, so shelves stay full in 95% of weeks.
+## How I approached it
 
-## Data
+I started with baselines before touching any ML, because I needed something to beat:
 
-Public Walmart store sales dataset: **45 stores x 143 weeks (Feb 2010 to Oct 2012), 6,435 rows.**
-Columns: store, week, weekly sales, holiday flag, temperature, fuel price, CPI, unemployment.
+- last week's sales
+- the same week last year
+- the same week last year, adjusted by how the store has been trending over the last 4 weeks
 
-## Approach
+Then I tried Ridge Regression, Random Forest and Gradient Boosting from scikit-learn.
 
-| Step | What it does | Code |
-|---|---|---|
-| 1. Data quality | 7 automated checks: missing values, duplicates, negative sales, missing weeks, date gaps, invalid flags, outliers | `src/data.py` |
-| 2. Features | Lags, rolling averages, year-over-year growth signals, calendar and holiday features. Every feature uses only data known before the week being forecast | `src/features.py` |
-| 3. Models | 3 rule-of-thumb baselines vs Ridge Regression, Random Forest and Gradient Boosting, each trained two ways (direct and year-over-year growth) | `src/models.py` |
-| 4. Backtest | Rolling-origin backtest: 4 test periods of 13 weeks, each model retrained on only the data before each period | `run.py` |
-| 5. Statistics | Holiday uplift with Welch t-tests, peak weeks, Spearman correlation with economic factors | `src/analysis.py` |
-| 6. Decision | Safety stock per store from the 95th percentile of each store's forecast errors | `src/analysis.py` |
+For testing I didn't want a single random split, since with time series that leaks future data into
+training. Instead I did a rolling backtest: 4 periods of 13 weeks each, and for each one the models are
+trained only on data from before it. There are also tests in `tests/` that check no feature uses the
+current week's or future sales.
+
+## What went wrong first
+
+My first models predicted weekly sales directly from lags and calendar features, and they lost to the
+"same week last year" baseline (5.9% error vs 5.6%). That surprised me at first, but it makes sense:
+retail sales are mostly seasonal, and with only 2.5 years of data the models only see each week of the
+year twice.
+
+So I changed what the models predict. Instead of sales, they predict growth (this week / same week last
+year), and the forecast is last year's sales times that growth. Last year's number carries the seasonal
+pattern, and the model only has to learn the trend. That brought the error from 5.9% down to 3.9%.
+
+The simple Ridge model beat the tree models here, which I think is down to the small amount of data and
+the growth signal being fairly linear.
 
 ## Results
 
-### Model comparison (average over 4 backtest periods)
+Average over the 4 test periods:
 
 | Model | WAPE | RMSE |
 |---|---|---|
-| **Ridge Regression (YoY growth)** | **3.9%** | **$63,508** |
+| Ridge Regression (YoY growth) | 3.9% | $63,508 |
 | Random Forest (YoY growth) | 4.3% | $71,510 |
 | Baseline: last year x recent growth | 4.3% | $72,386 |
 | Gradient Boosting (YoY growth) | 4.5% | $73,860 |
@@ -48,56 +61,55 @@ Columns: store, week, weekly sales, holiday flag, temperature, fuel price, CPI, 
 | Ridge Regression (direct) | 5.9% | $95,067 |
 | Random Forest (direct) | 5.9% | $112,887 |
 | Gradient Boosting (direct) | 6.0% | $111,997 |
-| Baseline: last week (naive) | 8.6% | $151,677 |
+| Baseline: last week | 8.6% | $151,677 |
 
-**What I learned:** my first models predicted sales directly and lost to the simple
-"same week last year" rule (5.9% vs 5.6% error). Retail sales are dominated by seasonality, so I reframed
-the problem: use last year's same week as the starting point and let the model predict only the
-**growth** on top of it. That cut error from 5.9% to 3.9%. The simple, regularised linear model beat
-the tree models because there are only ~2.5 years of data and the growth signal is close to linear.
+## Other things I found
 
-### What drives sales
+- Thanksgiving week sells 38% more than a normal week (Welch t-test, p < 0.001).
+- The biggest week of the year is actually the week before Christmas, about 61% above a store's
+  average. The dataset's Christmas flag is on the week after Christmas, which is 7% below normal.
+  If you planned stock off that flag you'd get the timing wrong.
+- Super Bowl week is up about 3%. Labor Day didn't show any real effect (p = 0.50).
+- Temperature, fuel price, CPI and unemployment barely relate to sales (all Spearman correlations
+  under 0.05), so I left them out of the final model.
 
-- **Thanksgiving week: +38% vs a normal week** (Welch t-test, p < 0.001).
-- **The week before Christmas (week 51) is the biggest week of the year: 61% above a store's average.**
-  The dataset's "Christmas" holiday flag marks the week *after* Christmas, which is actually 7% *below* normal.
-  A planner relying on the flag would stock the wrong week.
-- Super Bowl week: +3.4% (significant). Labor Day: no significant effect (p = 0.50).
-- Temperature, fuel price, CPI and unemployment have almost no relationship with sales
-  (all |Spearman rho| < 0.05), so the forecast does not need them.
+## Turning it into a stock decision
 
-### Decision: safety stock
+A forecast on its own doesn't tell a store how much to order, so I used each store's forecast errors to
+work out how much buffer it needs to cover demand in 95% of weeks. For most stores that's around 4% of
+weekly sales. Store 18 is the odd one out at 24%, so I'd want to look into what's going on there before
+just sending it more stock. The full list is in `reports/safety_stock_by_store.csv`.
 
-To cover demand in 95% of weeks, the median store needs a buffer of **4.3% of weekly sales** above the forecast.
-**Store 18 needs 24%**, far more than any other store. Its sales are much less predictable, so it
-should be investigated before stock is simply added. Full table: `reports/safety_stock_by_store.csv`.
+All the tables and charts are in [`reports/insight_pack.md`](reports/insight_pack.md).
 
-Full insight pack with all tables and charts: [`reports/insight_pack.md`](reports/insight_pack.md)
-
-## Run it
+## Running it
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
+python -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-python run.py      # data checks, backtest, charts and insight pack (about 15 seconds)
-pytest -q          # tests, including checks that no future data leaks into the features
+python run.py
+pytest -q
 ```
 
-## Project structure
+`run.py` does everything in one go (data checks, backtest, charts, report) and takes about 15 seconds.
+
+## Files
 
 ```
-data/walmart_weekly_sales.csv   raw data
-src/data.py                     loading and data quality checks
-src/features.py                 feature engineering (no data leakage)
-src/models.py                   baselines, ML models, WAPE and RMSE
-src/analysis.py                 holiday statistics, correlations, safety stock
-run.py                          one-command pipeline
-tests/test_pipeline.py          data quality and leakage tests
-reports/                        insight pack, charts, result tables
+data/walmart_weekly_sales.csv   the raw data
+src/data.py                     loading and data checks
+src/features.py                 lags, rolling averages, growth features
+src/models.py                   baselines, models, error metrics
+src/analysis.py                 holiday tests, correlations, safety stock
+run.py                          runs the whole thing
+tests/test_pipeline.py          data and leakage tests
+reports/                        output tables, charts and the insight pack
 ```
 
-## Limitations and next steps
+## What I'd do next
 
-- Forecasts one week ahead. A longer horizon (e.g. 4 to 8 weeks for supplier orders) would need direct multi-step models.
-- Only 2.5 years of history, so each week of the year is seen only twice. More history would help the tree models.
-- Next: department-level forecasts, promotion and markdown data, and prediction intervals from quantile regression.
+- Forecast further ahead. One week is fine for store replenishment, but supplier orders need 4 to 8 weeks.
+- Get more history. The tree models would probably do better with 5+ years.
+- Break it down by department and add promotion data, which this dataset doesn't have.
+- Add prediction intervals with quantile regression instead of working out the buffer afterwards.

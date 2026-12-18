@@ -1,4 +1,4 @@
-"""Statistical analysis of what drives store sales, and a safety-stock decision layer."""
+"""Holiday effects, correlations, and safety stock per store."""
 import numpy as np
 import pandas as pd
 from scipy import stats
@@ -45,9 +45,9 @@ def macro_correlations(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def safety_stock(test: pd.DataFrame, forecast: np.ndarray, service_level: float = 0.95) -> pd.DataFrame:
-    """Per store: how much extra stock above the forecast covers demand in `service_level` of weeks.
+    """Extra stock each store needs on top of the forecast to cover demand in 95% of weeks.
 
-    Uses the store's own forecast errors (actual - forecast) on the holdout period.
+    Based on the store's own forecast errors (actual - forecast) in the last test period.
     """
     d = test[["Store", "Weekly_Sales"]].assign(error=test["Weekly_Sales"].to_numpy() - forecast)
     g = d.groupby("Store")
